@@ -1,0 +1,89 @@
+name: Hosting Build configuration QA
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/tenmienplus/**'
+      - '.github/workflows/build-tenmienplus.yml'
+      - '.github/workflows/install-tenmienplus-bridge.yml'
+      - '.github/workflows/tenmienplus-build-qa.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Python syntax
+        run: python3 -m py_compile scripts/tenmienplus/*.py
+
+      - name: Test fixed frontend normalization and rejected targets
+        run: python3 scripts/tenmienplus/test_tenmienplus_env.py
+
+      - name: Test verified TLS before login
+        run: python3 scripts/tenmienplus/test_ftps_tls.py
+
+      - name: Test WordPress dispatch permission probe
+        run: python3 scripts/tenmienplus/test_dispatch_permission.py
+
+      - name: Test private incremental cache and ENV_FILE flags
+        run: python3 scripts/tenmienplus/test_persistent_cache.py
+
+      - name: Test authenticated encrypted GitHub cache and exact pointer
+        run: python3 scripts/tenmienplus/test_github_private_cache.py
+
+      - name: Test offline Hosting delta packaging and file parity
+        run: python3 scripts/tenmienplus/test_delta_preview.py
+
+      - name: Test parallel preflight barriers and deployment guard order
+        run: python3 scripts/tenmienplus/test_build_parallelism.py
+
+      - name: Test signed delta archive selection and full fallback
+        run: python3 scripts/tenmienplus/test_select_delta.py
+
+      - name: Test exact release marker and readiness polling
+        run: python3 scripts/tenmienplus/test_prepare_release.py
+
+  ftps-certificate:
+    # Read-only integration check with no FTP user/password and no deploy.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify current FTPS server certificate without logging in
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          ESC_FTPS_CA_PEM: ${{ secrets.ESC_FTPS_CA_PEM }}
+        run: |
+          if [[ -z "$FTP_SERVER" ]]; then
+            echo "::notice::FTP_SERVER is not configured; skipping TLS preflight"
+            exit 0
+          fi
+          python3 scripts/tenmienplus/esc-ftps-upload.py tls-preflight
+
+  wordpress-dispatch-permission:
+    # A dedicated event type that does not trigger a build or deploy.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify WordPress token read and dispatch permissions (no build)
+        env:
+          WP_BUILD_DISPATCH_TOKEN: ${{ secrets.WP_BUILD_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$WP_BUILD_DISPATCH_TOKEN" ]]; then
+            echo "::notice::WP_BUILD_DISPATCH_TOKEN is not configured; skipping permission check"
+            exit 0
+          fi
+          python3 scripts/tenmienplus/dispatch_permission.py
+
