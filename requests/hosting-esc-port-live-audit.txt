@@ -1,0 +1,2 @@
+mode=ai_admin
+attempt=public-provider-inventory
